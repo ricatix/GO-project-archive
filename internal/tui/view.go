@@ -66,10 +66,23 @@ func (m *model) pageView() ([]string, string) {
 
 func (m *model) browseView(budget int) ([]string, string) {
 	body := []string{}
+	if !m.archives {
+		rel, err := filepath.Rel(m.cfg.ProjectsRoot, m.projectDir)
+		switch {
+		case err != nil:
+			rel = m.projectDir
+		case rel == ".":
+			rel = "(akar proyek)"
+		}
+		body = append(body, "Folder: "+filepath.ToSlash(rel))
+	}
 	if m.notice != "" {
 		body = append(body, m.notice)
 	}
-	noun, help := "proyek", "Enter tinjau · ↑/↓ pilih · / cari · Tab arsip · r muat ulang · q keluar"
+	noun, help := "proyek", "→ buka · ← naik · Enter tinjau · ↑/↓ pilih · / cari · Tab arsip · r ulang · q keluar"
+	if m.width < ansi.StringWidth(help) {
+		help = "→ buka · ← naik · Enter tinjau · / cari · Tab · r · q"
+	}
 	if m.archives {
 		noun, help = "arsip", "Enter pulihkan · d hapus · i impor · / cari · Tab proyek · r ulang · q keluar"
 	}
@@ -108,10 +121,16 @@ func (m *model) browseView(budget int) ([]string, string) {
 		return m.archiveList(body, budget), help
 	}
 	if len(m.projects) == 0 {
-		return append(body, "Belum ada proyek di: "+m.cfg.ProjectsRoot), help
+		return append(body, "Tidak ada subfolder di sini."), help
 	}
 	if len(m.projectRows) == 0 {
 		return append(body, "Tidak ada proyek yang cocok."), help
+	}
+	switch remaining := budget - len(body); {
+	case remaining <= 0:
+		return body, help
+	case remaining == 1:
+		return append(body, selection(true)+m.projects[m.projectRows[m.index]].Name), help
 	}
 	var preview []string
 	switch {
@@ -126,12 +145,21 @@ func (m *model) browseView(budget int) ([]string, string) {
 		}
 	}
 	body = append(body, fmt.Sprintf("%d/%d proyek", m.index+1, len(m.projectRows)))
-	rows := min(len(m.projectRows), max(budget-len(body)-len(preview)-1, 1))
+	space := budget - len(body)
+	if space >= len(preview)+2 {
+		space -= len(preview) + 1
+	} else {
+		preview = nil
+	}
+	rows := min(len(m.projectRows), space)
 	start := listStart(m.index, rows, len(m.projectRows))
 	for i := start; i < start+rows; i++ {
 		body = append(body, selection(i == m.index)+m.projects[m.projectRows[i]].Name)
 	}
-	return append(append(body, ""), preview...), help
+	if len(preview) > 0 {
+		body = append(append(body, ""), preview...)
+	}
+	return body, help
 }
 
 func (m *model) archiveList(body []string, budget int) []string {

@@ -28,7 +28,7 @@ type keyboardService struct {
 	planBlocked bool
 }
 
-func (*keyboardService) Projects(context.Context) ([]archive.Project, error) {
+func (*keyboardService) Projects(context.Context, string) ([]archive.Project, error) {
 	return []archive.Project{{Name: "demo", Path: "/projects/demo"}, {Name: "other", Path: "/projects/other"}}, nil
 }
 
@@ -244,6 +244,135 @@ func (s *slowPlanService) Plan(ctx context.Context, path string) (archive.PlanRe
 	return s.keyboardService.Plan(ctx, path)
 }
 
+type folderService struct {
+	*keyboardService
+	list func(context.Context, string) ([]archive.Project, error)
+}
+
+func (s folderService) Projects(ctx context.Context, path string) ([]archive.Project, error) {
+	return s.list(ctx, path)
+}
+
+func TestBrowseProjectSubfolders(t *testing.T) {
+	folders := map[string][]string{"/projects": {"first", "group"}, "/projects/group": {"alpha", "empty", "unreadable"}, "/projects/group/alpha": {"deep"}, "/projects/group/empty": {}}
+	svc := folderService{&keyboardService{}, func(_ context.Context, path string) ([]archive.Project, error) {
+		names, ok := folders[path]
+		if !ok {
+			return nil, errors.New("akses ditolak")
+		}
+		var projects []archive.Project
+		for _, n := range names {
+			projects = append(projects, archive.Project{Name: n, Path: path + "/" + n})
+		}
+		return projects, nil
+	}}
+	m := newModel(t.Context(), svc, archive.Config{ProjectsRoot: "/projects", Remote: "fixture:archive"})
+	h := harness{t, m}
+	h.exec(m.Init())
+	h.key(tea.KeyDown)
+	h.key(tea.KeyRight)
+	h.want("Folder: group", "> alpha")
+	h.runes("/")
+	h.runes("alp")
+	h.key(tea.KeyLeft)
+	h.key(tea.KeyRight)
+	h.want("Folder: group", "Cari proyek:")
+	h.key(tea.KeyEnter)
+	h.key(tea.KeyTab)
+	h.key(tea.KeyRight)
+	h.key(tea.KeyLeft)
+	h.want("[Arsip]")
+	h.key(tea.KeyTab)
+	h.runes("r")
+	h.want("Filter: alp", "> alpha")
+	h.key(tea.KeyRight)
+	h.want("Folder: group/alpha", "> deep")
+	h.key(tea.KeyEnter)
+	h.want("Sumber: /projects/group/alpha/deep", "> Simpan sumber")
+	h.key(tea.KeyEsc)
+	h.want("Folder: group/alpha")
+	h.key(tea.KeyLeft)
+	h.want("> alpha")
+	h.key(tea.KeyDown)
+	h.key(tea.KeyRight)
+	h.want("Folder: group/empty", "Tidak ada subfolder di sini.")
+	h.key(tea.KeyLeft)
+	h.want("> empty")
+	h.key(tea.KeyDown)
+	h.key(tea.KeyRight)
+	h.want("Folder: group/unreadable", "akses ditolak")
+	h.key(tea.KeyEnter)
+	folders["/projects/group/unreadable"] = []string{"recovered"}
+	h.runes("r")
+	h.want("> recovered")
+	h.key(tea.KeyLeft)
+	h.want("> unreadable")
+	h.key(tea.KeyLeft)
+	h.want("> group")
+	h.key(tea.KeyLeft)
+	h.want("Folder: (akar proyek)", "> group")
+	h.step(tea.WindowSizeMsg{Width: 40, Height: 5})
+	h.want("Folder: (akar proyek)", "> group", "→ buka")
+	lines := strings.Split(m.View(), "\n")
+	if len(lines) > 5 {
+		t.Fatal(lines)
+	}
+	for _, l := range lines {
+		if ansi.StringWidth(l) > 40 {
+			t.Fatal(l)
+		}
+	}
+}
+
+func TestStaleFolderListingAfterUp(t *testing.T) {
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	release := make(chan struct{})
+	defer close(release)
+	svc := folderService{&keyboardService{}, func(ctx context.Context, dir string) ([]archive.Project, error) {
+		if dir == "/projects" {
+			return []archive.Project{{Name: "group", Path: "/projects/group"}}, nil
+		}
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		<-release
+		return []archive.Project{{Name: "stale", Path: dir + "/stale"}}, nil
+	}}
+	m := newModel(t.Context(), svc, archive.Config{ProjectsRoot: "/projects"})
+	h := harness{t, m}
+	h.exec(m.Init())
+	_, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRight})
+	if cmd == nil {
+		t.Fatal("child lookup missing")
+	}
+	done := make(chan tea.Msg, 1)
+	go func() { done <- cmd() }()
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("child not loaded")
+	}
+	h.key(tea.KeyLeft)
+	h.key(tea.KeyEnter)
+	h.want("Folder: (akar proyek)", "Memuat proyek")
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("child not canceled")
+	}
+	release <- struct{}{}
+	select {
+	case msg := <-done:
+		h.step(msg)
+	case <-time.After(time.Second):
+		t.Fatal("child lookup did not finish")
+	}
+	h.want("> group")
+	if strings.Contains(m.View(), "> stale") {
+		t.Fatal("stale listing")
+	}
+}
 func TestSlowLookupCoalescesSelection(t *testing.T) {
 	svc := &slowPlanService{&keyboardService{}, make(chan string, 2), make(chan struct{}), make(chan struct{})}
 	defer close(svc.allowFirst)

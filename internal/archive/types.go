@@ -124,7 +124,7 @@ type StaleBatch struct {
 type Operations interface {
 	ScanStale(context.Context) (StaleScan, error)
 	ArchiveStale(context.Context, bool, func(Progress)) (StaleBatch, error)
-	Projects(context.Context) ([]Project, error)
+	Projects(context.Context, string) ([]Project, error)
 	Plan(context.Context, string) (PlanResult, error)
 	Archive(context.Context, PlanResult, ArchiveOptions) (ArchiveResult, error)
 	List(context.Context) (Catalog, error)

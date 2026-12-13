@@ -52,7 +52,7 @@ Tambahkan `"always_keep": ["api/vendor/acme/paket-privat/"]` di config untuk mem
 
 Linked worktree atau metadata Git eksternal tidak didukung. Snapshot menyimpan mode rwx yang didukung, bukan ownership, ACL atau xattr; metadata yang tidak bisa dipertahankan dapat memblokir penghapusan.
 
-Tanpa argumen, terminal interaktif membuka TUI. `Tab` berpindah Proyek/Arsip, `/` mencari, `Enter` membuka tinjauan, `Esc` kembali. Pilihan awal tinjauan adalah **Simpan sumber**. Untuk skrip gunakan `--json` (ukuran dalam byte); hasil dan error tersedia di stdout, bukan dari scraping tampilan terminal.
+Tanpa argumen, terminal interaktif membuka TUI. Di tab Proyek, `→` membuka folder terpilih, `←` naik ke induknya, dan `/` mencari di folder saat ini. `Enter` meninjau folder terpilih tanpa langsung mengarsipkan. `Esc` kembali dari tinjauan dan `Tab` berpindah antara Proyek dan Arsip. Pilihan awal tinjauan adalah **Simpan sumber**. Untuk skrip gunakan `--json` (ukuran dalam byte); hasil dan error tersedia di stdout, bukan dari scraping tampilan terminal.
 
 ## Pemindaian dan pengarsipan batch manual
 

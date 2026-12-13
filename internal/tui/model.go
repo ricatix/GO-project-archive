@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"io"
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -81,6 +82,8 @@ type model struct {
 	detailsHelp  string
 	notice       string
 	projects     []archive.Project
+	projectDir   string
+	projectFocus string
 	catalog      archive.Catalog
 	projectRows  []int
 	archiveRows  []int
@@ -111,7 +114,7 @@ type model struct {
 }
 
 func newModel(ctx context.Context, svc archive.Operations, cfg archive.Config) *model {
-	return &model{ctx: ctx, svc: svc, cfg: cfg, width: 80, height: 24}
+	return &model{ctx: ctx, svc: svc, cfg: cfg, projectDir: cfg.ProjectsRoot, width: 80, height: 24}
 }
 
 func (m *model) Init() tea.Cmd { return m.refresh() }
@@ -368,6 +371,15 @@ func (m *model) browseKey(k tea.KeyMsg) tea.Cmd {
 			m.filterField().set("")
 			return m.filterRows()
 		}
+	case !m.archives && k.Type == tea.KeyRight && len(m.projectRows) > 0:
+		m.projectDir = m.projects[m.projectRows[m.index]].Path
+		m.projectFocus = ""
+		m.query[0].set("")
+		return m.refresh()
+	case !m.archives && k.Type == tea.KeyLeft && m.projectDir != m.cfg.ProjectsRoot:
+		m.projectFocus, m.projectDir = m.projectDir, filepath.Dir(m.projectDir)
+		m.query[0].set("")
+		return m.refresh()
 	case k.Type == tea.KeyUp || k.Type == tea.KeyDown:
 		n := len(m.projectRows)
 		if m.archives {
@@ -414,7 +426,9 @@ func (m *model) filterField() *field {
 	return &m.query[0]
 }
 
-func (m *model) filterRows() tea.Cmd {
+func (m *model) filterRows() tea.Cmd { return m.filterRowsAt("") }
+
+func (m *model) filterRowsAt(focus string) tea.Cmd {
 	q := strings.ToLower(m.filterField().value)
 	match := func(s string) bool { return strings.Contains(strings.ToLower(s), q) }
 	m.index = 0
@@ -429,6 +443,9 @@ func (m *model) filterRows() tea.Cmd {
 		m.projectRows = m.projectRows[:0]
 		for i, p := range m.projects {
 			if q == "" || match(p.Name) {
+				if p.Path == focus {
+					m.index = len(m.projectRows)
+				}
 				m.projectRows = append(m.projectRows, i)
 			}
 		}
@@ -442,8 +459,10 @@ func (m *model) selectedPlan() tea.Cmd {
 	}
 	m.plan, m.planErr = archive.PlanResult{}, nil
 	if len(m.projectRows) != 0 {
-		return m.request(planLookup, m.projects[m.projectRows[m.index]].Path)
+		m.projectFocus = m.projects[m.projectRows[m.index]].Path
+		return m.request(planLookup, m.projectFocus)
 	}
+	m.projectFocus = ""
 	if m.wantedLookup != nil && m.wantedLookup.kind == planLookup {
 		m.stopLookup()
 	}
@@ -462,7 +481,8 @@ func (m *model) refresh() tea.Cmd {
 		return m.request(catalogLookup, "")
 	}
 	m.projects, m.projectRows = nil, nil
-	return m.request(projectsLookup, "")
+	m.index, m.plan, m.planErr = 0, archive.PlanResult{}, nil
+	return m.request(projectsLookup, m.projectDir)
 }
 
 // Keep at most one lookup in flight, even when movement or filtering outruns I/O.
@@ -497,7 +517,7 @@ func (m *model) startLookup() tea.Cmd {
 		var err error
 		switch r.kind {
 		case projectsLookup:
-			v, err = m.svc.Projects(ctx)
+			v, err = m.svc.Projects(ctx, r.arg)
 		case catalogLookup:
 			v, err = m.svc.List(ctx)
 		case planLookup:
@@ -519,7 +539,7 @@ func (m *model) acceptLookup(msg lookupResult) tea.Cmd {
 	switch msg.req.kind {
 	case projectsLookup:
 		m.projects, m.listErr = msg.value.([]archive.Project), msg.err
-		return m.filterRows()
+		return m.filterRowsAt(m.projectFocus)
 	case catalogLookup:
 		m.catalog, m.listErr = msg.value.(archive.Catalog), msg.err
 		return m.filterRows()

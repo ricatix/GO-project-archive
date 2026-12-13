@@ -10,8 +10,19 @@ import (
 	"strings"
 )
 
-func (s *Service) Projects(ctx context.Context) ([]Project, error) {
-	f, e := fsops.OpenDir(s.Config.ProjectsRoot)
+func hiddenProjectDir(name string) bool {
+	return strings.EqualFold(name, ".git") || strings.HasPrefix(strings.ToLower(name), quarantinePrefix)
+}
+
+func (s *Service) Projects(ctx context.Context, dir string) ([]Project, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	rel, err := filepath.Rel(s.Config.ProjectsRoot, dir)
+	if err != nil || !filepath.IsAbs(dir) || filepath.Clean(dir) != dir || !filepath.IsLocal(rel) || slices.ContainsFunc(strings.Split(rel, string(filepath.Separator)), hiddenProjectDir) {
+		return nil, failed("invalid_project_directory", "pilih folder di dalam projects_root")
+	}
+	f, e := fsops.OpenDir(dir)
 	if e != nil {
 		return nil, e
 	}
@@ -20,13 +31,16 @@ func (s *Service) Projects(ctx context.Context) ([]Project, error) {
 	if e != nil {
 		return nil, e
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	projects := []Project{}
 	for _, ent := range ents {
 		if e := ctx.Err(); e != nil {
 			return nil, e
 		}
-		if ent.IsDir() && !strings.HasPrefix(ent.Name(), ".project-archive-quarantine-") {
-			projects = append(projects, Project{ent.Name(), filepath.Join(s.Config.ProjectsRoot, ent.Name())})
+		if ent.IsDir() && !hiddenProjectDir(ent.Name()) {
+			projects = append(projects, Project{ent.Name(), filepath.Join(dir, ent.Name())})
 		}
 	}
 	sort.Slice(projects, func(i, j int) bool { return projects[i].Name < projects[j].Name })

@@ -28,7 +28,7 @@ Pengguna utama adalah developer yang menumpuk proyek lokal dan ingin memulihkan 
 
 | Tampilan TUI | Kebutuhan |
 |---|---|
-| **Projects** | Cari dan pilih proyek. Tampilkan ukuran folder dan estimasi ruang lokal yang bisa dibebaskan. Jelaskan mengapa suatu proyek tidak bisa diproses. |
+| **Projects** | Telusuri subfolder di bawah akar proyek, cari di folder aktif, dan pilih proyek untuk ditinjau. Tampilkan ukuran folder dan estimasi ruang lokal yang bisa dibebaskan. Jelaskan mengapa suatu proyek tidak bisa diproses. |
 | **Review** | Tampilkan path sumber, tujuan rclone, aturan pengecualian yang berlaku, data yang tidak akan kembali saat restore, dan pilihan simpan sumber. Aksi destruktif diberi label **Arsipkan & hapus folder lokal**. |
 | **Activity** | Pisahkan tahap packing, upload, verifikasi, publikasi manifest, dan penghapusan lokal. Tampilkan progres berbasis byte jika diketahui, tahap berjalan jika tidak, serta hasil dan langkah berikutnya jika gagal. |
 | **Archives** | Cari arsip di remote berdasarkan nama atau ID. Tampilkan tanggal, ukuran aktual arsip, dan status akses remote. Pilih lokasi restore dan tinjau sebelum menjalankannya. |

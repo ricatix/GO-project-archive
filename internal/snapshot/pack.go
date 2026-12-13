@@ -290,11 +290,7 @@ func checkPackLink(parentFD int, leaf string, e Entry) error {
 	if err := unix.Fstatat(parentFD, leaf, &after, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return fmt.Errorf("%w: inspect %q: %w", ErrSourceChanged, e.Path, err)
 	}
-	expected := e.Link
-	if e.sourceLink != "" {
-		expected = e.sourceLink
-	}
-	if !sameSnapshotStat(&before, &after) || link != expected {
+	if !sameSnapshotStat(&before, &after) || link != e.SourceLink() {
 		return fmt.Errorf("%w: %q", ErrSourceChanged, e.Path)
 	}
 	return nil

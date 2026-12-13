@@ -312,7 +312,7 @@ func (w *removalWalk) checkStat(e *snapshot.Entry, st *unix.Stat_t, checkTime bo
 		return failed("source_unsafe", fmt.Sprintf("kepemilikan atau izin tidak aman pada %q", e.Path))
 	}
 	if (checkTime && !time.Unix(st.Mtim.Sec, st.Mtim.Nsec).Equal(e.ModTime)) ||
-		(e.Kind == tar.TypeReg && st.Size != e.Size) || (e.Kind == tar.TypeSymlink && st.Size != int64(len(e.Link))) {
+		(e.Kind == tar.TypeReg && st.Size != e.Size) || (e.Kind == tar.TypeSymlink && st.Size != int64(len(e.SourceLink()))) {
 		return removalChanged(e.Path)
 	}
 	return nil

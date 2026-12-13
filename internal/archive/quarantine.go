@@ -121,6 +121,9 @@ type quarantineChecks struct {
 
 func (s *Service) removeSource(ctx context.Context, p PlanResult, tree *snapshot.Tree, r ArchiveResult, o ArchiveOptions) (ArchiveResult, error) {
 	scan := func(ctx context.Context, abs string, parent *os.File, name string, rules []string, full bool) (*snapshot.Tree, error) {
+		if abs != p.Source {
+			return snapshot.ScanMoved(ctx, abs, parent, name, p.Source, rules, s.Config.AlwaysKeep)
+		}
 		return snapshot.ScanAtWithPolicy(ctx, abs, parent, name, rules, s.Config.AlwaysKeep, full)
 	}
 	return s.quarantineSource(ctx, p, tree, r, o, quarantineChecks{scan: scan, guard: guardRemoval, unlink: unlinkTree})

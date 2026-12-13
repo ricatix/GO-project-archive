@@ -7,6 +7,47 @@ import (
 	"testing"
 )
 
+func TestArchiveInternalAbsoluteLink(t *testing.T) {
+	c := integrationConfig(t, false)
+	s := Service{Config: c}
+	p := filepath.Join(c.ProjectsRoot, "laravel")
+	target := filepath.Join(p, "storage", "app", "public")
+	for _, dir := range []string{target, filepath.Join(p, "public")} {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(target, "upload"), []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(p, "public", "storage")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := s.Plan(t.Context(), p)
+	if err != nil || len(plan.Blockers) != 0 {
+		t.Fatalf("plan: %v, %v", plan.Blockers, err)
+	}
+	result, err := s.Archive(t.Context(), plan, ArchiveOptions{KeepSource: true})
+	if err != nil || result.ArchiveStatus != "ready" || result.SourceStatus != "kept" {
+		t.Fatalf("archive: %+v, %v", result, err)
+	}
+	if raw, err := os.Readlink(link); err != nil || raw != target {
+		t.Fatalf("source link: %q, %v", raw, err)
+	}
+	dest := filepath.Join(c.ProjectsRoot, "restored")
+	if _, err := s.Restore(t.Context(), result.ID, dest, nil); err != nil {
+		t.Fatal(err)
+	}
+	restored := filepath.Join(dest, "public", "storage")
+	if raw, err := os.Readlink(restored); err != nil || raw != "../storage/app/public" {
+		t.Fatalf("restored link: %q, %v", raw, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(restored, "upload")); err != nil || string(data) != "fixture" {
+		t.Fatalf("restored upload: %q, %v", data, err)
+	}
+}
+
 func integrationRestoreLegacy(t *testing.T, s *Service, a ArchiveResult) {
 	t.Helper()
 	ctx := t.Context()

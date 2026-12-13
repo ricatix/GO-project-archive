@@ -8,15 +8,19 @@ import (
 	"strings"
 )
 
-func rewriteLegacyLinks(entries []Entry, original string) error {
+func projectAbsoluteLinks(entries []Entry, original string) error {
+	prefix := filepath.ToSlash(original) + "/"
 	var kinds map[string]byte
 	for i := range entries {
 		e := &entries[i]
 		if !e.Included || e.Kind != tar.TypeSymlink || !strings.HasPrefix(e.Link, "/") {
 			continue
 		}
-		target, ok := strings.CutPrefix(strings.TrimSuffix(e.Link, "/"), filepath.ToSlash(original)+"/")
-		if !ok || !validSnapshotPath(target) {
+		raw := strings.TrimSuffix(e.Link, "/")
+		target, ok := strings.CutPrefix(raw, prefix)
+		if raw == original {
+			target = "."
+		} else if !ok || !validSnapshotPath(target) {
 			continue
 		}
 		if kinds == nil {

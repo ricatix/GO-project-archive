@@ -50,6 +50,14 @@ type Entry struct {
 	sourceLink string
 }
 
+// SourceLink returns the on-disk target, before projection into the snapshot.
+func (e *Entry) SourceLink() string {
+	if e.sourceLink != "" {
+		return e.sourceLink
+	}
+	return e.Link
+}
+
 func Scan(ctx context.Context, abs string, rules []string, full bool) (*Tree, error) {
 	return ScanWithPolicy(ctx, abs, rules, nil, full)
 }
@@ -70,7 +78,15 @@ func ScanAtWithPolicy(ctx context.Context, abs string, parent *os.File, name str
 }
 
 func scanPinned(ctx context.Context, abs string, parent *os.File, rootName string, exclusions, alwaysKeep []string, full bool, mountsUnder func(string) (bool, error)) (*Tree, error) {
-	return scanProjected(ctx, abs, parent, rootName, exclusions, alwaysKeep, full, mountsUnder, "")
+	return scanProjected(ctx, abs, parent, rootName, exclusions, alwaysKeep, full, mountsUnder, abs)
+}
+
+// ScanMoved rechecks a quarantined source using its path before the rename.
+func ScanMoved(ctx context.Context, abs string, parent *os.File, name, original string, exclusions, alwaysKeep []string) (*Tree, error) {
+	if parent == nil || name != filepath.Base(abs) || !filepath.IsAbs(original) || filepath.Clean(original) != original || original == "/" {
+		return nil, ErrSourceChanged
+	}
+	return scanProjected(ctx, abs, parent, name, exclusions, alwaysKeep, true, fsops.MountsUnder, original)
 }
 
 func ScanLegacy(ctx context.Context, abs string, parent *os.File, name, original string, exclusions, alwaysKeep []string) (*Tree, error) {
@@ -157,10 +173,8 @@ func scanProjected(ctx context.Context, abs string, parent *os.File, rootName st
 	if err := s.applyPolicy(literal, keep, protected, detectArtifacts(s.tree.Entries)); err != nil {
 		return nil, err
 	}
-	if original != "" {
-		if err := rewriteLegacyLinks(s.tree.Entries, original); err != nil {
-			return nil, err
-		}
+	if err := projectAbsoluteLinks(s.tree.Entries, original); err != nil {
+		return nil, err
 	}
 	if slices.ContainsFunc(s.tree.Entries, func(e Entry) bool { return e.Included && e.Kind == tar.TypeSymlink }) {
 		s.tree.Warnings, err = validateLinkView(s.tree.Entries, true, nil)
@@ -184,7 +198,7 @@ func scanProjected(ctx context.Context, abs string, parent *os.File, rootName st
 		return nil, err
 	}
 	if full {
-		s.tree.FullDigest = Digest(s.tree.Entries, false)
+		s.tree.FullDigest = digestEntries(s.tree.Entries, false, true)
 		s.tree.PackDigest = Digest(s.tree.Entries, true)
 		slices.Sort(s.tree.DeleteBlockers)
 	}
@@ -461,6 +475,10 @@ func readSnapshotLink(fd int, name string) (string, error) {
 
 // Digest excludes source identity and other metadata not serialized in the tar.
 func Digest(entries []Entry, onlyIncluded bool) string {
+	return digestEntries(entries, onlyIncluded, false)
+}
+
+func digestEntries(entries []Entry, onlyIncluded, rawLinks bool) string {
 	byPath := func(a, b Entry) int { return cmp.Compare(a.Path, b.Path) }
 	if !slices.IsSortedFunc(entries, byPath) {
 		entries = slices.Clone(entries)
@@ -486,7 +504,11 @@ func Digest(entries []Entry, onlyIncluded bool) string {
 		number(e.ModTime.Unix())
 		number(int64(e.ModTime.Nanosecond()))
 		number(e.Size)
-		field(e.Link)
+		link := e.Link
+		if rawLinks {
+			link = e.SourceLink()
+		}
+		field(link)
 		field(e.Hash)
 	}
 	var sum [sha256.Size]byte

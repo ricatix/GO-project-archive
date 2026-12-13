@@ -50,6 +50,8 @@ Pemindai mengenali artefak Node/Next, Python, Rust/Cargo, Gradle, Maven, .NET, D
 
 Tambahkan `"always_keep": ["api/vendor/acme/paket-privat/"]` di config untuk mempertahankan patch manual atau dependensi yang tidak bisa diunduh kembali. Isinya path literal relatif ke akar proyek yang diarsipkan, bukan glob. `always_keep` mengalahkan **deteksi otomatis**; `exclusions` yang kamu tulis sendiri tetap berlaku, kecuali pada file tracked atau metadata Git. Jika keputusan berubah sejak tinjauan, jalankan `plan` kembali. Restore selalu menggunakan payload yang sudah tersimpan, bukan aturan deteksi terbaru.
 
+Saat mengarsipkan, symlink absolut yang menunjuk langsung ke file atau folder di dalam snapshot disimpan sebagai symlink relatif. Link di folder sumber tidak diubah. Jika link dilacak Git, working tree hasil restore dapat menampilkan perubahan link; indeks dan riwayat Git tetap disimpan. Link absolut ke luar proyek, ke target yang tidak ikut arsip, atau yang melewati symlink lain tetap diblokir.
+
 Linked worktree atau metadata Git eksternal tidak didukung. Snapshot menyimpan mode rwx yang didukung, bukan ownership, ACL atau xattr; metadata yang tidak bisa dipertahankan dapat memblokir penghapusan.
 
 Tanpa argumen, terminal interaktif membuka TUI. Di tab Proyek, `→` membuka folder terpilih, `←` naik ke induknya, dan `/` mencari di folder saat ini. `Enter` meninjau folder terpilih tanpa langsung mengarsipkan. `Esc` kembali dari tinjauan dan `Tab` berpindah antara Proyek dan Arsip. Pilihan awal tinjauan adalah **Simpan sumber**. Untuk skrip gunakan `--json` (ukuran dalam byte); hasil dan error tersedia di stdout, bukan dari scraping tampilan terminal.

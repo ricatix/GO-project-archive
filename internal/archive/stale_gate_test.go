@@ -115,8 +115,11 @@ func TestStaleArchiveGateAfterPublish(t *testing.T) {
 				}
 				return strings.TrimSpace(string(out))
 			}
+			if err := os.Symlink(filepath.Join(source, "README"), filepath.Join(source, "link")); err != nil {
+				t.Fatal(err)
+			}
 			git(source, "init", "--template=")
-			git(source, "add", "README")
+			git(source, "add", "README", "link")
 			git(source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "snapshot")
 			head := git(source, "rev-parse", "HEAD")
 			s := Service{Config: c}
@@ -132,7 +135,13 @@ func TestStaleArchiveGateAfterPublish(t *testing.T) {
 				}
 			}
 			scan := func(ctx context.Context, path string, parent *os.File, name string, rules []string, full bool) (*snapshot.Tree, error) {
-				tree, err := snapshot.ScanAt(ctx, path, parent, name, rules, full)
+				var tree *snapshot.Tree
+				var err error
+				if path == source {
+					tree, err = snapshot.ScanAt(ctx, path, parent, name, rules, full)
+				} else {
+					tree, err = snapshot.ScanMoved(ctx, path, parent, name, source, rules, nil)
+				}
 				if err == nil {
 					// Test the transaction independently of macOS fixture metadata.
 					tree.DeleteBlockers = nil
@@ -211,6 +220,9 @@ func TestStaleArchiveGateAfterPublish(t *testing.T) {
 			}
 			if b, err := os.ReadFile(filepath.Join(restored, "README")); err != nil || string(b) != staleGateContents {
 				t.Fatalf("konten restore: %q, %v", b, err)
+			}
+			if target, err := os.Readlink(filepath.Join(restored, "link")); err != nil || target != "README" {
+				t.Fatalf("restore link = %q: %v", target, err)
 			}
 			if got := git(restored, "rev-parse", "HEAD"); got != head {
 				t.Fatalf("HEAD hasil restore %s, ingin %s", got, head)

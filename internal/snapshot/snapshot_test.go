@@ -120,6 +120,94 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestProjectAbsoluteLinkBoundaries(t *testing.T) {
+	root := snapshotFixture(t, false, false)
+	if err := os.Symlink("src", filepath.Join(root, "alias")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, target, want string
+		rules              []string
+	}{
+		{name: "inside", target: root + "/src/main.js", want: "src/main.js"},
+		{name: "root", target: root + "/", want: "."},
+		{name: "outside", target: root + "-sibling/file"},
+		{name: "missing", target: root + "/missing"},
+		{name: "excluded", target: root + "/src/main.js", rules: []string{"src/"}},
+		{name: "via another link", target: root + "/alias/main.js"},
+		{name: "dot dot component", target: root + "/src/../src/main.js"},
+		{name: "trailing slash on file", target: root + "/src/main.js/"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			link := filepath.Join(root, "link")
+			if err := os.Symlink(tc.target, link); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := os.Remove(link); err != nil {
+					t.Error(err)
+				}
+			})
+			tree, err := Scan(t.Context(), root, tc.rules, true)
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), `unsafe target for symlink "link"`) {
+					t.Fatalf("unsafe absolute link: %v", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, e := range tree.Entries {
+				if e.Path == "link" && e.Link == tc.want {
+					return
+				}
+			}
+			t.Fatalf("snapshot missing link to %q", tc.want)
+		})
+	}
+}
+
+func TestPackRejectsRetargetedAbsoluteLink(t *testing.T) {
+	root := snapshotFixture(t, false, false)
+	link := filepath.Join(root, "link")
+	if err := os.Symlink(root+"/src", link); err != nil {
+		t.Fatal(err)
+	}
+	before, err := Scan(t.Context(), root, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(link); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(root+"/src/", link); err != nil {
+		t.Fatal(err)
+	}
+	after, err := Scan(t.Context(), root, nil, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if before.FullDigest == after.FullDigest {
+		t.Fatal("perubahan link mentah harus terdeteksi")
+	}
+	for _, e := range before.Entries {
+		if e.Path != "link" {
+			continue
+		}
+		raw := digestEntries([]Entry{e}, false, true)
+		packed := Digest([]Entry{e}, true)
+		e.sourceLink += "/"
+		if raw == digestEntries([]Entry{e}, false, true) || packed != Digest([]Entry{e}, true) {
+			t.Fatal("digest sumber dan arsip harus membedakan link mentah dan proyeksi")
+		}
+	}
+	dest := filepath.Join(t.TempDir(), "snapshot.tar.zst")
+	if _, _, _, err := Pack(t.Context(), root, before, dest, nil); !errors.Is(err, ErrSourceChanged) {
+		t.Fatalf("pack setelah link diganti: %v", err)
+	}
+}
+
 func TestPackRejectsReplacement(t *testing.T) {
 	root := snapshotFixture(t, false, false)
 	tree, err := Scan(t.Context(), root, nil, false)

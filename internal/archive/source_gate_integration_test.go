@@ -17,6 +17,9 @@ func TestArchiveSourceGate(t *testing.T) {
 	if e := os.WriteFile(filepath.Join(p, "fixture"), []byte("kept in archive"), 0600); e != nil {
 		t.Fatal(e)
 	}
+	if e := os.Symlink(filepath.Join(p, "fixture"), filepath.Join(p, "link")); e != nil {
+		t.Fatal(e)
+	}
 	ctx := t.Context()
 	tree, e := snapshot.Scan(ctx, p, nil, true)
 	if e != nil {
@@ -50,7 +53,10 @@ func TestArchiveSourceGate(t *testing.T) {
 	if _, e = s.Restore(ctx, r.ID, p, nil); e != nil {
 		t.Fatal(e)
 	}
-	b, e := os.ReadFile(filepath.Join(p, "fixture"))
+	if link, err := os.Readlink(filepath.Join(p, "link")); err != nil || link != "fixture" {
+		t.Fatalf("restore link = %q: %v", link, err)
+	}
+	b, e := os.ReadFile(filepath.Join(p, "link"))
 	if e != nil || string(b) != "kept in archive" {
 		t.Fatal("restore sesudah penghapusan", e)
 	}
